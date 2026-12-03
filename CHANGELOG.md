@@ -2,6 +2,11 @@
 
 ## 2026-11-22
 
+### 新增音色切换按钮（v1014w）
+
+- 音频链新增三档 EQ（清晰 / 柔和 / 原声），状态栏按钮按「清晰→柔和→原声」循环切换，并用 `fmo-tone` 记住选择；清晰为默认，原声为 EQ 旁通。
+- 三档滤波器常驻音频图，切换走 20ms 平滑过渡避免爆音；墨屏靠字重与实描边区分档位。
+
 ### 修复 GitHub Pages 部署失败（v1014u）
 
 - 修复：升级 Pages 部署工作流至 checkout@v5 / configure-pages@v5 / upload-pages-artifact@v4 / deploy-pages@v5，解决 Node 24 强制升级后 deploy-pages@v4 查询 artifact 返回 0 个的部署失败。

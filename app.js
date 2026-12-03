@@ -121,6 +121,15 @@ const App = {
   AGC_GATE: 0.003,    // −50 dBFS 以下视为静音/底噪，冻结增益
   AGC_SMOOTH: 0.06,   // 每帧趋近系数（约 400ms 时间常数）
 
+  // --- 音色 EQ（三档）---
+  _tone: 'clear',   // 'clear' 清晰 | 'flat' 原声 | 'soft' 柔和
+  EQ_PRESETS: {
+    clear: { hpfFreq: 150, hpfQ: 0.707, presFreq: 2200, presQ: 1.0, presGain: 4, airFreq: 3000, airGain: 3 },
+    flat:  { hpfFreq: 10,  hpfQ: 0.707, presFreq: 2200, presQ: 1.0, presGain: 0, airFreq: 3000, airGain: 0 },
+    soft:  { hpfFreq: 120, hpfQ: 0.707, presFreq: 2200, presQ: 0.8, presGain: 2, airFreq: 3000, airGain: 1 },
+  },
+  hpfNode: null, presenceNode: null, airNode: null,
+
   // --- Speaking ---
   _currentSpeaker: null,
   _speakingTimer: null,
@@ -160,6 +169,8 @@ const App = {
     this.initAudioCtx();
     this.loadVolume();
     this.loadAgc();
+    this._loadTone();
+    this._updateToneBtn();
     this.updateVU();
     this._startClock();
     this._initWeather();
@@ -444,6 +455,8 @@ const App = {
     }
     const agcBtn = $('agc-btn');
     if (agcBtn) agcBtn.addEventListener('click', (e) => { e.stopPropagation(); this.toggleAgc(); });
+    const toneBtn = $('tone-btn');
+    if (toneBtn) toneBtn.addEventListener('click', (e) => { e.stopPropagation(); this.cycleTone(); });
 
     // 刷新按钮：点击刷新页面
     const refreshBtn = $('ac-refresh-btn');
@@ -4234,6 +4247,14 @@ const App = {
         this.audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 8000 });
         this.gainNode = this.audioCtx.createGain();
         this.gainNode.gain.value = this.volume / 100;
+
+        this.hpfNode = this.audioCtx.createBiquadFilter();
+        this.hpfNode.type = 'highpass';
+        this.presenceNode = this.audioCtx.createBiquadFilter();
+        this.presenceNode.type = 'peaking';
+        this.airNode = this.audioCtx.createBiquadFilter();
+        this.airNode.type = 'highshelf';
+
         // 限幅器：只在接近满刻度（−1dBFS）时才压，避免数字削波
         // 注意：阈值不能设太低（曾设 −6dB，实测把 300% 增益的 11.5dB 提升压到只剩 3.9dB）
         this.compNode = this.audioCtx.createDynamicsCompressor();
@@ -4242,7 +4263,14 @@ const App = {
         this.compNode.ratio.value = 20;
         this.compNode.attack.value = 0.002;
         this.compNode.release.value = 0.15;
-        this.gainNode.connect(this.compNode);
+
+        this._loadTone();
+        this._applyTone(this._tone, false);
+
+        this.gainNode.connect(this.hpfNode);
+        this.hpfNode.connect(this.presenceNode);
+        this.presenceNode.connect(this.airNode);
+        this.airNode.connect(this.compNode);
         this.compNode.connect(this.audioCtx.destination);
         this._audioInitDone = true;
       } catch (e) { console.warn('[FMO] AudioContext init failed:', e.message); }
@@ -4355,6 +4383,65 @@ const App = {
     const raw = localStorage.getItem('fmo-agc');
     if (raw !== null) this._agcOn = raw !== '0';
     this.updateAgcUI();
+  },
+
+  /** 统一读取 fmo-tone：首屏刷新与 AudioContext 初始化共用，非法值/异常回落 clear */
+  _loadTone() {
+    try {
+      const t = localStorage.getItem('fmo-tone');
+      if (t === 'clear' || t === 'flat' || t === 'soft') this._tone = t;
+      else this._tone = 'clear';
+    } catch (e) { this._tone = 'clear'; }
+  },
+
+  /** 把 EQ 预设写入三档滤波器；ramp=true 时做 20ms 平滑过渡，避免切换爆音 */
+  _applyTone(tone, ramp) {
+    const p = this.EQ_PRESETS[tone];
+    if (!p) return;
+    this._tone = tone;
+    if (!this.hpfNode || !this.audioCtx) return;
+    const now = this.audioCtx.currentTime;
+    const TAU = 0.02;
+    const set = (param, value) => {
+      if (!ramp) { param.value = value; return; }
+      const cur = param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(cur, now);
+      param.setTargetAtTime(value, now, TAU);
+    };
+    set(this.hpfNode.frequency, p.hpfFreq);
+    set(this.hpfNode.Q, p.hpfQ);
+    set(this.presenceNode.frequency, p.presFreq);
+    set(this.presenceNode.Q, p.presQ);
+    set(this.presenceNode.gain, p.presGain);
+    set(this.airNode.frequency, p.airFreq);
+    set(this.airNode.gain, p.airGain);
+    if (this._updateToneBtn) this._updateToneBtn();
+  },
+
+  /** 循环切换音色：清晰 → 柔和 → 原声 → 清晰 */
+  cycleTone() {
+    this._ensureAudio();
+    const order = ['clear', 'soft', 'flat'];
+    const next = order[(order.indexOf(this._tone) + 1) % order.length];
+    this._applyTone(next, true);
+    try { localStorage.setItem('fmo-tone', next); } catch (e) { /* ignore */ }
+    this._updateToneBtn();
+  },
+
+  _updateToneBtn() {
+    const btn = document.getElementById('tone-btn');
+    if (!btn) return;
+    const labels = {
+      clear: { text: '清晰', next: '柔和' },
+      soft:  { text: '柔和', next: '原声' },
+      flat:  { text: '原声', next: '清晰' },
+    };
+    const l = labels[this._tone] || labels.clear;
+    btn.textContent = l.text;
+    btn.setAttribute('data-tone', this._tone);
+    btn.title = '音色：' + l.text + '（点击切换到' + l.next + '）';
+    btn.setAttribute('aria-label', '音色：' + l.text + '，点击切换到' + l.next);
   },
 
   updateAgcUI() {

@@ -1097,6 +1097,40 @@ button { font: inherit; color: inherit; }
 .agc-btn:hover { background: var(--accent-wash); }
 .agc-btn.is-on { color: var(--accent-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-line); }
 
+/* ---- 音色切换按钮（三档：清晰/柔和/原声，data-tone 唯一真值） ---- */
+.audio-tone-btn {
+  height: 20px;
+  margin-left: 1px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.3px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-std),
+              background var(--dur-1) var(--ease-std),
+              box-shadow var(--dur-1) var(--ease-std),
+              transform var(--dur-1) var(--ease-std);
+}
+.audio-tone-btn:hover  { background: var(--accent-wash); }
+.audio-tone-btn:active { transform: scale(0.96); background: var(--accent-line); }
+.audio-tone-btn[data-tone="clear"]   { color: var(--accent-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.audio-tone-btn[data-tone="soft"]    { color: var(--accent-ink); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.audio-tone-btn[data-tone="flat"]    { color: var(--ink-2);      font-weight: 400; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* 墨屏：全黑无法靠颜色区分，靠字重+实描边；过渡由全局 e-ink 规则禁掉 */
+[data-theme="e-ink"] .audio-tone-btn              { color: var(--ink); font-size: var(--fs-2xs); }
+[data-theme="e-ink"] .audio-tone-btn[data-tone]   { box-shadow: inset 0 0 0 1.5px var(--line); }
+[data-theme="e-ink"] .audio-tone-btn[data-tone="clear"] { font-weight: 700; }
+[data-theme="e-ink"] .audio-tone-btn[data-tone="soft"]  { font-weight: 500; }
+[data-theme="e-ink"] .audio-tone-btn[data-tone="flat"]  { font-weight: 400; }
+[data-theme="e-ink"] .audio-tone-btn:hover  { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
+[data-theme="e-ink"] .audio-tone-btn:active { transform: none; background: var(--sunken); }
+
 /* 隐藏已通联/QTH tag 行：让巨型呼号独占视觉中心 */
 .contact-tags,
 .tag,
