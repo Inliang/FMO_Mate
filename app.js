@@ -142,6 +142,10 @@ const App = {
 
   // --- API Keys ---
   _AMAP_KEY: 'JCx9Yn0hNGQgCgJRUCAueTd2emFlJ1EFUARweXkxdiU=', // 高德 Web 服务 Key（XOR+Base64 混淆）
+  _GMYA_APPKEY: '31c90fa3cd1443a6de1e29976df39ba8', // gmya 天气 / District 共用 Key（单一来源）
+
+  // --- 地址查网格游标（内存态，不持久化） ---
+  _geoPrefer: 'amap',
 
   // --- 缓存 ---
   _gridLocationCache: {},
@@ -2085,7 +2089,7 @@ const App = {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
-      const url = 'https://api.gmya.net/Api/Weather?appkey=31c90fa3cd1443a6de1e29976df39ba8&city=' + encodeURIComponent(city);
+      const url = 'https://api.gmya.net/Api/Weather?appkey=' + this._GMYA_APPKEY + '&city=' + encodeURIComponent(city);
       const resp = await fetch(url, { signal: ctrl.signal });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const json = await resp.json();
@@ -2140,48 +2144,91 @@ const App = {
     this._weatherTimer = setInterval(() => this._weatherLoad(false), this._weatherRefreshMs);
   },
 
-  /** 地址 → 经纬度（正查）：高德优先（中文地址准），Nominatim 兜底（国际地址） */
-  async geocodeAddress(addr) {
-    const q = (addr || '').trim();
-    if (!q) throw new Error('请输入地址');
-
-    // Tier 1：高德地理编码（返回 geocodes[].location = "lon,lat"）
+  /** 地址 → 经纬度：高德地理编码（返回 geocodes[].location = "lon,lat"） */
+  async _geocodeViaAmap(q) {
+    const url = `https://restapi.amap.com/v3/geocode/geo?key=${this._getAmapKey()}&address=${encodeURIComponent(q)}&output=JSON`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    let data;
     try {
-      const url = `https://restapi.amap.com/v3/geocode/geo?key=${this._getAmapKey()}&address=${encodeURIComponent(q)}&output=JSON`;
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6000);
       const resp = await fetch(url, { signal: ctrl.signal });
-      clearTimeout(timer);
       if (!resp.ok) throw new Error('Amap HTTP ' + resp.status);
-      const data = await resp.json();
-      if (data.status === '1' && Array.isArray(data.geocodes) && data.geocodes.length) {
-        const loc = (data.geocodes[0].location || '').split(',');
-        const lon = parseFloat(loc[0]);
-        const lat = parseFloat(loc[1]);
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          const district = data.geocodes[0].district || data.geocodes[0].city || data.geocodes[0].province || '';
-          return { lat, lon, source: '高德', matched: district };
-        }
-      }
-      throw new Error(data.info || 'Amap 无结果');
-    } catch (amapErr) {
-      console.warn('[FMO] Amap geo failed, falling back to Nominatim:', amapErr.message || amapErr);
+      data = await resp.json();
+    } finally {
+      clearTimeout(timer);
     }
+    if (data && data.status === '1' && Array.isArray(data.geocodes) && data.geocodes.length) {
+      const hit = data.geocodes[0];
+      const p = FMOCore.parseLonLat(hit.location);
+      if (p) return { lat: p.lat, lon: p.lon, source: '高德', matched: hit.district || hit.city || hit.province || '' };
+    }
+    throw new Error((data && data.info) || 'Amap 无结果');
+  },
 
-    // Tier 2：Nominatim（OpenStreetMap，适合国际地址）
-    const url2 = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1&accept-language=zh`;
-    const ctrl2 = new AbortController();
-    const timer2 = setTimeout(() => ctrl2.abort(), 6000);
-    const resp2 = await fetch(url2, { headers: { 'User-Agent': 'fmo-secondary/1.0' }, signal: ctrl2.signal });
-    clearTimeout(timer2);
-    if (!resp2.ok) throw new Error('Nominatim HTTP ' + resp2.status);
-    const list = await resp2.json();
+  /** 地址 → 经纬度：gmya District 行政区划查询（与天气共用 appkey） */
+  async _geocodeViaDistrict(q) {
+    const url = `https://api.gmya.net/Api/District?appkey=${this._GMYA_APPKEY}&kw=${encodeURIComponent(q)}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    let json;
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal });
+      if (!resp.ok) throw new Error('District HTTP ' + resp.status);
+      json = await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!json || json.code !== 200 || !Array.isArray(json.data)) throw new Error('District 无结果');
+    const hit = FMOCore.pickDistrictPoint(json.data, q);
+    if (!hit) throw new Error('District 无匹配坐标');
+    return { lat: hit.lat, lon: hit.lon, source: 'District', matched: hit.name };
+  },
+
+  /** 地址 → 经纬度：Nominatim（OpenStreetMap，适合国际地址） */
+  async _geocodeViaNominatim(q) {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1&accept-language=zh`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    let list;
+    try {
+      const resp = await fetch(url, { headers: { 'User-Agent': 'fmo-secondary/1.0' }, signal: ctrl.signal });
+      if (!resp.ok) throw new Error('Nominatim HTTP ' + resp.status);
+      list = await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
     if (!Array.isArray(list) || !list.length) throw new Error('未找到该地址');
     const hit = list[0];
     const lat = parseFloat(hit.lat);
     const lon = parseFloat(hit.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('解析结果无效');
     return { lat, lon, source: 'Nominatim', matched: (hit.display_name || '').split(',').slice(0, 2).join(',') };
+  },
+
+  /** 地址 → 经纬度（正查）：高德 / District 按调用次数交替，失败互切，Nominatim 最终兜底 */
+  async geocodeAddress(addr) {
+    const q = (addr || '').trim();
+    if (!q) throw new Error('请输入地址');
+
+    // 一次调用消费一次游标：本次主源=当前值，翻转留待下次；失败不额外动游标
+    const primary = this._geoPrefer;
+    this._geoPrefer = FMOCore.nextGeoPrimary(primary);
+    const order = [primary, FMOCore.nextGeoPrimary(primary), 'nominatim'];
+
+    let lastErr;
+    for (const key of order) {
+      try {
+        const r = key === 'amap' ? await this._geocodeViaAmap(q)
+          : key === 'district' ? await this._geocodeViaDistrict(q)
+          : await this._geocodeViaNominatim(q);
+        if (key !== primary) FMOCore.dbg('[FMO-DEBUG-GEO]', '切源命中', key, q, r);
+        return r;
+      } catch (e) {
+        lastErr = e;
+        FMOCore.dbg('[FMO-DEBUG-GEO]', '源失败', key, q, (e && e.message) || e);
+      }
+    }
+    throw lastErr || new Error('未找到该地址');
   },
 
   /** 坐标弹窗：地址查网格 */

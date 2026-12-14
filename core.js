@@ -107,6 +107,77 @@
     return { lat: lat, lon: lon };
   }
 
+  // ============================================================
+  // 地址正查辅助（纯函数，供 app.js 高德 / District 双源共用）
+  // ============================================================
+  /** 解析 "lon,lat" -> {lat, lon}；任一段非法返回 null，容忍空格 */
+  function parseLonLat(str) {
+    if (typeof str !== 'string') return null;
+    var parts = str.split(',');
+    if (parts.length !== 2) return null;
+    var lon = parseFloat(parts[0]);
+    var lat = parseFloat(parts[1]);
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+    return { lat: lat, lon: lon };
+  }
+
+  /** 双源游标二值翻转：amap <-> district */
+  function nextGeoPrimary(cur) {
+    return cur === 'amap' ? 'district' : 'amap';
+  }
+
+  /** District data 数组 -> {lat, lon, name}；精确 > level 最深包含 > 首节点，center 非法跳过 */
+  function pickDistrictPoint(data, kw) {
+    if (!Array.isArray(data)) return null;
+    var flat = [];
+    (function walk(nodes) {
+      if (!Array.isArray(nodes)) return;
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!n || typeof n !== 'object') continue;
+        flat.push(n); // 父在前、子在后
+        walk(n.districts);
+      }
+    })(data);
+    if (!flat.length) return null;
+
+    var key = (kw == null ? '' : String(kw)).trim();
+    function rank(v) {
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      var s = String(v == null ? '' : v).toLowerCase();
+      var table = { country: 1, province: 2, city: 3, district: 4, county: 4, street: 5, town: 5 };
+      if (table[s] !== undefined) return table[s];
+      var n = parseInt(s, 10);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    var ordered = [];
+    function add(n) { if (n && ordered.indexOf(n) < 0) ordered.push(n); }
+
+    // 精确匹配：name.trim() === key 的第一个节点
+    for (var a = 0; a < flat.length; a++) {
+      if (key && String(flat[a].name || '').trim() === key) { add(flat[a]); break; }
+    }
+    // 包含匹配：level 最深者；同级取第一个
+    if (key) {
+      var best = -1, bestRank = -Infinity;
+      for (var b = 0; b < flat.length; b++) {
+        if (String(flat[b].name || '').indexOf(key) < 0) continue;
+        var r = rank(flat[b].level);
+        if (r > bestRank) { bestRank = r; best = b; }
+      }
+      if (best >= 0) add(flat[best]);
+    }
+    // 仍无匹配、或前面候选 center 非法：按扁平顺序逐个尝试
+    for (var c = 0; c < flat.length; c++) add(flat[c]);
+
+    for (var d = 0; d < ordered.length; d++) {
+      var p = parseLonLat(ordered[d].center);
+      if (p) return { lat: p.lat, lon: p.lon, name: ordered[d].name };
+    }
+    return null;
+  }
+
   return {
     setDebug: setDebug,
     isDebug: isDebug,
@@ -114,6 +185,9 @@
     RESPONSE_ALIASES: RESPONSE_ALIASES,
     matchResponse: matchResponse,
     latLonToGrid: latLonToGrid,
-    gridToLatLon: gridToLatLon
+    gridToLatLon: gridToLatLon,
+    parseLonLat: parseLonLat,
+    nextGeoPrimary: nextGeoPrimary,
+    pickDistrictPoint: pickDistrictPoint
   };
 });

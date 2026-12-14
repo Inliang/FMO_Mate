@@ -162,6 +162,58 @@ ok(initBody.indexOf('this._loadTone();') >= 0 && initBody.indexOf('this._updateT
 eq(countOf(appSrc, "localStorage.getItem('fmo-tone')"), 1, 'fmo-tone 读取逻辑只在 _loadTone 一处');
 eq(countOf(appSrc, 'this._loadTone();'), 2, 'init 与 initAudioCtx 各调用一次 _loadTone');
 
+console.log('\n[parseLonLat]');
+eq(C.parseLonLat('121.477072,31.234663'), { lat: 31.234663, lon: 121.477072 }, '正常 lon,lat');
+eq(C.parseLonLat(' 121.5 , 31.2 '), { lat: 31.2, lon: 121.5 }, '容忍空格');
+eq(C.parseLonLat('121.5'), null, '缺字段 -> null');
+eq(C.parseLonLat('abc,31.2'), null, '经度 NaN -> null');
+eq(C.parseLonLat('121.5,abc'), null, '纬度 NaN -> null');
+eq(C.parseLonLat('Infinity,31.2'), null, 'Infinity -> null');
+eq(C.parseLonLat(123), null, '非字符串 -> null');
+
+console.log('\n[nextGeoPrimary]');
+eq(C.nextGeoPrimary('amap'), 'district', 'amap -> district');
+eq(C.nextGeoPrimary('district'), 'amap', 'district -> amap');
+eq(C.nextGeoPrimary('nominatim'), 'amap', '非 amap 一律 -> amap');
+
+console.log('\n[pickDistrictPoint]');
+var dd = [
+  { name: '昆明市', center: '102.832891,24.880095', level: 2, districts: [
+    { name: '五华区', center: '102.701035,25.045627', level: 3, districts: [
+      { name: '昆明五华区街道', center: '102.710123,25.050123', level: 4 }
+    ] }
+  ] }
+];
+eq(C.pickDistrictPoint(dd, '昆明五华区街道'), { lat: 25.050123, lon: 102.710123, name: '昆明五华区街道' }, '精确匹配子级胜出');
+eq(C.pickDistrictPoint([{ name: '昆明市', center: '102.832891,24.880095', level: 2 }], '昆明'), { lat: 24.880095, lon: 102.832891, name: '昆明市' }, '仅 city 时取 city');
+eq(C.pickDistrictPoint([
+  { name: '昆明市', center: '102.8,24.8', level: 2 },
+  { name: '昆明五华区', center: '102.7,25.0', level: 3 }
+], '昆明'), { lat: 25, lon: 102.7, name: '昆明五华区' }, '包含匹配取 level 最深');
+eq(C.pickDistrictPoint([{ name: '北京市', center: '116.4074,39.9042', level: 2 }], '不存在'), { lat: 39.9042, lon: 116.4074, name: '北京市' }, '无匹配回落 data[0]');
+eq(C.pickDistrictPoint([], '昆明'), null, 'data 空 -> null');
+eq(C.pickDistrictPoint(null, '昆明'), null, 'data 非数组 -> null');
+eq(C.pickDistrictPoint([
+  { name: '昆明市', center: 'bad,coords', level: 2 },
+  { name: '五华区', center: '102.7,25.0', level: 3 }
+], '昆明'), { lat: 25, lon: 102.7, name: '五华区' }, 'center 非法跳过找下一个');
+
+console.log('\n[地址查网格双源编排 - 源码断言]');
+['_geocodeViaAmap(q) {', '_geocodeViaDistrict(q) {', '_geocodeViaNominatim(q) {'].forEach(function (sig) {
+  eq(countOf(appSrc, sig), 1, sig + ' 仅定义一次');
+});
+var gc = appSrc.indexOf('async geocodeAddress(addr) {');
+var ol = appSrc.indexOf('const order = [', gc);
+var orderSeg = ol >= 0 ? appSrc.slice(ol, appSrc.indexOf('];', ol) + 2) : '';
+ok(orderSeg.indexOf('primary') >= 0 && orderSeg.indexOf('FMOCore.nextGeoPrimary(primary)') >= 0 && orderSeg.indexOf("'nominatim'") >= 0, 'order 含 主源/备源/Nominatim 三源');
+var flipAt = appSrc.indexOf('this._geoPrefer = FMOCore.nextGeoPrimary(primary)', gc);
+var emptyAt = appSrc.indexOf("if (!q) throw new Error('请输入地址')", gc);
+ok(emptyAt >= 0 && flipAt > emptyAt, '游标翻转在空地址校验之后');
+ok(appSrc.indexOf("source: 'District'") >= 0, "District 产出 source:'District'");
+eq(countOf(appSrc, '31c90fa3cd1443a6de1e29976df39ba8'), 1, 'appkey 明文仅常量定义一处');
+ok(appSrc.indexOf("console.warn('[FMO] Amap geo failed") < 0, '旧 console.warn 已改为 dbg');
+ok(appSrc.indexOf("const url = 'https://api.gmya.net/Api/Weather?appkey=' + this._GMYA_APPKEY") >= 0, '天气 URL 改用 appkey 常量');
+
 console.log('\n========================================');
 console.log(pass + ' passed, ' + fail + ' failed');
 console.log('========================================\n');
