@@ -77,8 +77,35 @@
 
 ---
 
-## 版本与致谢
+## 参考与致谢
 
-每次更新都会同步 bump 版本号来刷新缓存，变更历史见 [CHANGELOG.md](CHANGELOG.md)。
+本项目站在 FMO 生态众多开源项目的肩膀上，完整清单见 [REFERENCES.md](REFERENCES.md)。
+
+**直接上游**
+
+| 项目 | 作者 | 说明 |
+|------|------|------|
+| [fmo-show](https://github.com/EthanYan6/fmo-show) | EthanYan6 | 墨水屏风格网页端，协议逆向来源 |
+| [FmoDeck](https://github.com/wh0am1i/FmoDeck) | wh0am1i（BH6SCA） | 战术 HUD + SpeakingBar + SSTV 解码 |
+
+**同生态参考项目**
+
+| 项目 | 作者 | 说明 |
+|------|------|------|
+| [FMO-Dashboard](https://github.com/54dashayu/FMO-Dashboard) | 54dashayu（BH1JSS） | Vue3 + Tauri，功能最全 |
+| [FmoLogs](https://github.com/dingle1122/FmoLogs) | dingle1122（BH5HSJ） | 日志管理 + APRS 远控 |
+| [fmo-mobile-controller](https://github.com/niufox/fmo-mobile-controller) | niufox | 官方 API v2 最完整文档 |
+| [FMO 魔方](https://fmo.feel101.com/) | BI2RHY | 多终端网页控制端 |
+| [FMOC](http://fmo.bg5eit.cn/) | BG5EIT | 网页控制端 |
+| [FMO Console](https://map.fmoconsole.cn/) | — | 台站与通联状态面板 + iOS App |
+| [FMO 设备信息统计](https://fmo.panyong.top/fmo-statistics) | BI1THT | 全网设备统计，按 CA 分组 |
+
+**设计参考**：[UI UX Pro Max](https://ui-ux-pro-max-skill.nextlevelbuilder.io/) · [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) · [Dribbble](https://dribbble.com/) · [React Bits](https://reactbits.dev/)
+
+**协议参考**：[FW 接口文档](https://bg5esn.com/categories/docs/)
 
 本项目基于 fmo-show（[@EthanYan6](https://github.com/EthanYan6)）和 FmoDeck（[@wh0am1i](https://github.com/wh0am1i)）二次开发，底层能力均来自这两个项目，特此鸣谢。
+
+---
+
+每次更新都会同步 bump 版本号来刷新缓存，变更历史见 [CHANGELOG.md](CHANGELOG.md)。
